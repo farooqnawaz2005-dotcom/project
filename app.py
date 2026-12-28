@@ -13,21 +13,33 @@ from demo_data import generate
 
 COLS = ["id", "amount", "category", "spent_on", "description"]
 CATEGORIES = ["Food", "Transport", "Education", "Shopping", "Bills", "Health", "Entertainment", "Other"]
-COLORS = dict(zip(CATEGORIES, ["#e8910c", "#2878b5", "#6a4c93", "#d1495b", "#0f6b55", "#2a9d8f", "#c2569b", "#7a847f"]))
+COLORS = dict(zip(CATEGORIES, ["#fbbf24", "#38bdf8", "#a78bfa", "#fb7185", "#2dd4bf", "#4ade80", "#f472b6", "#94a3b8"]))
 SAMPLE = Path(__file__).with_name("demo_expenses.csv")
 
 st.set_page_config(page_title="PaisaPilot | Expense Tracker", page_icon="💸", layout="wide")
+
+# Dark theme, set here so no config.toml is needed
+THEME = {"theme.base": "dark", "theme.primaryColor": "#8b5cf6", "theme.backgroundColor": "#0d0f1e",
+         "theme.secondaryBackgroundColor": "#1b1e3a", "theme.textColor": "#eef0ff"}
+if any(st.get_option(k) != v for k, v in THEME.items()):
+    for k, v in THEME.items():
+        st._config.set_option(k, v)
+    st.rerun()
+
 st.markdown("""<style>
 @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&display=swap');
-.stApp {background:#f6f7f4; color:#14201c;}
+.stApp {background:radial-gradient(900px 500px at 85% -5%,rgba(139,92,246,.28),transparent 65%),radial-gradient(700px 500px at 10% 100%,rgba(45,212,191,.16),transparent 65%),#0d0f1e;}
+header[data-testid="stHeader"] {background:transparent;}
 h1,h2,h3,.big {font-family:'Bricolage Grotesque',sans-serif; letter-spacing:-.01em;}
 .block-container {max-width:1180px; padding-top:3.5rem;}
-section[data-testid="stSidebar"] {background:#fff; border-right:1px solid #dfe4df;}
-.summary {background:#0f3d33; color:#fff; border-radius:20px; padding:26px 30px; margin-bottom:18px; border-bottom:6px solid #f2a900;}
-.summary .big {font-size:clamp(2.2rem,6vw,3.6rem); font-weight:700; line-height:1.15;}
-.row {display:flex; justify-content:space-between; gap:12px; padding:11px 2px; border-bottom:1px solid #dfe4df;}
-.row small {display:block; color:#66736d;}
-div[data-testid="stMetric"], div[data-testid="stForm"] {background:#fff; border:1px solid #dfe4df; border-radius:14px; padding:16px;}
+section[data-testid="stSidebar"] {background:#12142a; border-right:1px solid #2a2e52;}
+.summary {background:linear-gradient(120deg,#5b21b6,#7c3aed 45%,#0d9488); color:#fff; border-radius:24px; padding:30px 34px; margin-bottom:18px; box-shadow:0 18px 50px rgba(124,58,237,.35);}
+.summary .big {font-size:clamp(2.4rem,7vw,4.2rem); font-weight:700; line-height:1.15;}
+.row {display:flex; justify-content:space-between; gap:12px; padding:12px 14px; margin-bottom:8px; background:#171a33; border-radius:12px; border-left:4px solid #8b5cf6;}
+.row small {display:block; color:#9aa0c3;}
+div[data-testid="stMetric"], div[data-testid="stForm"] {background:rgba(27,30,58,.85); border:1px solid #2f3461; border-radius:16px; padding:18px;}
+div[data-testid="stMetric"] {border-top:3px solid #2dd4bf;}
+.stButton>button, .stFormSubmitButton>button {border-radius:12px; font-weight:700;}
 </style>""", unsafe_allow_html=True)
 
 
@@ -152,7 +164,7 @@ if page == "Overview":
         st.subheader("Month by month")
         trend = df.dropna(subset=["spent_on"])
         trend = trend.groupby(trend["spent_on"].dt.to_period("M"))["amount"].sum()
-        fig = px.bar(x=trend.index.strftime("%b %Y"), y=trend.values, color_discrete_sequence=["#0f6b55"])
+        fig = px.bar(x=trend.index.strftime("%b %Y"), y=trend.values, color_discrete_sequence=["#8b5cf6"])
         fig.update_layout(xaxis_title="", yaxis_title="PKR", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
         st.plotly_chart(fig, use_container_width=True)
 
