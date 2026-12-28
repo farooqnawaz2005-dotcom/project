@@ -19,7 +19,7 @@ def get_ai_insights(transactions):
         from groq import Groq
         client = Groq(api_key=api_key)
         # Choose a currently supported model from your Groq console if this default is unavailable.
-        model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+        model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
         compact = [
             {"amount": round(float(t["amount"]), 2),
              "category": str(t["category"]),
