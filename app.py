@@ -1,162 +1,227 @@
-import streamlit as st
+import html
+import random
+from datetime import date
+from pathlib import Path
+
 import pandas as pd
 import plotly.express as px
-from datetime import date
-from database import init_db, add_expense, get_expenses, update_expense, delete_expense, get_summary
+import streamlit as st
+
 from ai_assistant import get_ai_insights
+from database import init_db, add_expense, get_expenses, update_expense, delete_expense
+from demo_data import generate
+
+COLS = ["id", "amount", "category", "spent_on", "description"]
+CATEGORIES = ["Food", "Transport", "Education", "Shopping", "Bills", "Health", "Entertainment", "Other"]
+COLORS = dict(zip(CATEGORIES, ["#e8910c", "#2878b5", "#6a4c93", "#d1495b", "#0f6b55", "#2a9d8f", "#c2569b", "#7a847f"]))
+SAMPLE = Path(__file__).with_name("demo_expenses.csv")
 
 st.set_page_config(page_title="PaisaPilot | Expense Tracker", page_icon="💸", layout="wide")
+st.markdown("""<style>
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&display=swap');
+.stApp {background:#f6f7f4; color:#14201c;}
+h1,h2,h3,.big {font-family:'Bricolage Grotesque',sans-serif; letter-spacing:-.01em;}
+.block-container {max-width:1180px; padding-top:3.5rem;}
+section[data-testid="stSidebar"] {background:#fff; border-right:1px solid #dfe4df;}
+.summary {background:#0f3d33; color:#fff; border-radius:20px; padding:26px 30px; margin-bottom:18px; border-bottom:6px solid #f2a900;}
+.summary .big {font-size:clamp(2.2rem,6vw,3.6rem); font-weight:700; line-height:1.15;}
+.row {display:flex; justify-content:space-between; gap:12px; padding:11px 2px; border-bottom:1px solid #dfe4df;}
+.row small {display:block; color:#66736d;}
+div[data-testid="stMetric"], div[data-testid="stForm"] {background:#fff; border:1px solid #dfe4df; border-radius:14px; padding:16px;}
+</style>""", unsafe_allow_html=True)
 
-# Polished styling with lightweight transitions and responsive layout.
-st.markdown("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap');
-:root { --ink:#172033; --muted:#718096; --line:#e8edf4; --brand:#635bff; --mint:#dff8ef; }
-html, body, [class*="css"] { font-family:'DM Sans',sans-serif; }
-.stApp { background:linear-gradient(135deg,#f7f8ff 0%,#f8fbff 52%,#f3fbf8 100%); color:var(--ink); }
-.block-container { max-width:1280px; padding-top:2rem; padding-bottom:3rem; }
-.hero { padding:28px 32px; border-radius:24px; color:white; background:linear-gradient(115deg,#25265e,#635bff 58%,#20b99a); box-shadow:0 18px 45px rgba(65,70,170,.18); margin-bottom:22px; }
-.hero h1 {font-family:Manrope,sans-serif; font-size:2.2rem; font-weight:800; margin:0;}
-.hero p {opacity:.88; margin:.45rem 0 0 0;}
-.metric-card {background:rgba(255,255,255,.88); border:1px solid var(--line); border-radius:18px; padding:19px 20px; box-shadow:0 7px 24px rgba(25,35,70,.045); transition:transform .22s ease,box-shadow .22s ease;}
-.metric-card:hover {transform:translateY(-4px);box-shadow:0 14px 30px rgba(25,35,70,.10);}
-.metric-label {color:#78849a;font-size:.82rem;font-weight:700;text-transform:uppercase;letter-spacing:.07em;}
-.metric-value {font-family:Manrope,sans-serif;font-size:1.8rem;font-weight:800;color:#202943;margin-top:7px;}
-div[data-testid="stForm"] {background:white;border:1px solid var(--line);padding:20px;border-radius:18px;}
-.stButton>button {border-radius:12px;font-weight:700;transition:all .2s ease;}
-.stButton>button:hover {transform:translateY(-2px);box-shadow:0 7px 16px rgba(99,91,255,.18);}
-section[data-testid="stSidebar"] {background:#fff;border-right:1px solid var(--line);}
-h2,h3 {font-family:Manrope,sans-serif;}
-div[data-testid="stDataFrame"] {border-radius:16px;overflow:hidden;}
-.small-note {color:#77839a;font-size:.85rem;}
-</style>
-""", unsafe_allow_html=True)
-
-init_db()
-st.sidebar.markdown("## 💸 PaisaPilot")
-st.sidebar.caption("A clearer view of your money")
-page = st.sidebar.radio("Navigate", ["Overview", "Transactions", "AI Money Coach", "About"])
-st.sidebar.divider()
-st.sidebar.caption("Your records are stored in a local SQLite database.")
 
 def money(v):
-    return f"Rs. {float(v or 0):,.2f}"
+    return f"Rs. {float(v):,.0f}"
 
-def metric(label, value, hint):
-    st.markdown(f"""<div class="metric-card"><div class="metric-label">{label}</div>
-    <div class="metric-value">{value}</div><div class="small-note">{hint}</div></div>""", unsafe_allow_html=True)
 
-st.markdown("""<div class="hero"><h1>Good money habits start here. ✨</h1>
-<p>Track spending, spot patterns, and make more confident everyday decisions.</p></div>""", unsafe_allow_html=True)
+def load_demo(source):
+    if source == "Sample dataset" and SAMPLE.exists():
+        d = pd.read_csv(SAMPLE)
+        dates = pd.to_datetime(d["spent_on"])
+        # Shift so the sample always ends today and "this month" is never empty
+        d["spent_on"] = (dates + (pd.Timestamp(date.today()) - dates.max())).dt.strftime("%Y-%m-%d")
+        return d
+    return generate(months=6, seed=random.randrange(10**6))
 
-all_rows = get_expenses()
-df = pd.DataFrame(all_rows, columns=["id","amount","category","spent_on","description"]) if all_rows else pd.DataFrame(columns=["id","amount","category","spent_on","description"])
-if not df.empty:
-    df["spent_on"] = pd.to_datetime(df["spent_on"], errors="coerce")
-    df["amount"] = pd.to_numeric(df["amount"], errors="coerce").fillna(0)
-    df = df.sort_values("spent_on", ascending=False)
 
-if page == "Overview":
-    today = date.today()
-    month_start = today.replace(day=1)
-    month_df = df[df["spent_on"].dt.date >= month_start] if not df.empty else df
-    total = float(df["amount"].sum()) if not df.empty else 0
-    monthly = float(month_df["amount"].sum()) if not month_df.empty else 0
-    count = len(df)
-    average = total/count if count else 0
-    cols = st.columns(4)
-    for col, args in zip(cols, [
-        ("Total spent",money(total),"Across all recorded transactions"),
-        ("This month",money(monthly),"From the first day of this month"),
-        ("Transactions",f"{count:,}","Expenses recorded so far"),
-        ("Average expense",money(average),"Average per transaction")]):
-        with col: metric(*args)
-    st.write("")
-    left,right = st.columns([1.35,1])
-    with left:
-        st.subheader("Spending by category")
-        if df.empty:
-            st.info("Your chart will appear after you add your first expense.")
-        else:
-            cat = df.groupby("category",as_index=False)["amount"].sum().sort_values("amount",ascending=False)
-            fig = px.pie(cat, names="category", values="amount", hole=.62,
-                         color_discrete_sequence=px.colors.qualitative.Pastel)
-            fig.update_layout(margin=dict(t=10,b=10,l=5,r=5),legend_title_text="",paper_bgcolor="rgba(0,0,0,0)")
-            st.plotly_chart(fig,use_container_width=True)
-    with right:
-        st.subheader("Recent activity")
-        if df.empty: st.info("No transactions yet. Add one from the Transactions page.")
-        else:
-            for _,r in df.head(5).iterrows():
-                st.markdown(f"""<div class="metric-card" style="padding:12px 15px;margin-bottom:9px">
-                <b>{r['category']}</b><span style="float:right;font-weight:800">{money(r['amount'])}</span>
-                <div class="small-note">{r['spent_on'].strftime('%d %b %Y') if pd.notna(r['spent_on']) else ''} · {r['description']}</div></div>""",unsafe_allow_html=True)
-    st.subheader("Monthly spending trend")
-    if df.empty: st.caption("Add transactions to see your spending trend.")
+# ---------- Sidebar ----------
+st.sidebar.title("💸 PaisaPilot")
+page = st.sidebar.radio("Go to", ["Overview", "Transactions", "AI Money Coach", "About"])
+st.sidebar.divider()
+demo = st.sidebar.toggle("Demo mode", help="Use made-up data. Your saved records are not touched.")
+
+if demo:
+    source = st.sidebar.radio("Demo data", ["Sample dataset", "Random synthetic"])
+    again = st.sidebar.button("Reset demo data", use_container_width=True)
+    if again or st.session_state.get("source") != source:
+        st.session_state.source = source
+        st.session_state.demo_df = load_demo(source)
+    data = st.session_state.demo_df
+else:
+    init_db()
+    data = pd.DataFrame(get_expenses() or [], columns=COLS)
+    st.sidebar.caption("Records are stored in a local SQLite database.")
+
+df = data.copy()
+df["spent_on"] = pd.to_datetime(df["spent_on"], errors="coerce")
+df["amount"] = pd.to_numeric(df["amount"], errors="coerce").fillna(0)
+df["description"] = df["description"].fillna("")
+df = df.sort_values(["spent_on", "id"], ascending=False)
+
+
+# ---------- Writes go to the session in demo mode, to SQLite otherwise ----------
+def save_new(amount, category, day, text):
+    if demo:
+        d = st.session_state.demo_df
+        new_id = 1 if d.empty else int(d["id"].max()) + 1
+        st.session_state.demo_df = pd.concat([d, pd.DataFrame([[new_id, amount, category, day, text]], columns=COLS)], ignore_index=True)
     else:
-        trend=df.dropna(subset=["spent_on"]).assign(month=lambda x:x["spent_on"].dt.to_period("M").astype(str)).groupby("month",as_index=False)["amount"].sum()
-        fig=px.bar(trend,x="month",y="amount",text_auto=".2s",color_discrete_sequence=["#635bff"])
-        fig.update_layout(xaxis_title="",yaxis_title="Amount (PKR)",paper_bgcolor="rgba(0,0,0,0)",plot_bgcolor="rgba(0,0,0,0)")
-        st.plotly_chart(fig,use_container_width=True)
+        add_expense(amount, category, day, text)
+
+
+def save_edit(i, amount, category, day, text):
+    if demo:
+        d = st.session_state.demo_df
+        d.loc[d["id"] == i, COLS[1:]] = [amount, category, day, text]
+    else:
+        update_expense(i, amount, category, day, text)
+
+
+def remove(i):
+    if demo:
+        d = st.session_state.demo_df
+        st.session_state.demo_df = d[d["id"] != i]
+    else:
+        delete_expense(i)
+
+
+def done(message):
+    st.session_state.flash = message
+    st.rerun()
+
+
+if "flash" in st.session_state:
+    st.toast(st.session_state.pop("flash"), icon="✅")
+if demo:
+    st.info("Demo mode: everything here is made-up data. Changes are not saved.")
+
+# ---------- Pages ----------
+if page == "Overview":
+    st.title("Where your money went")
+    if df.empty:
+        st.info("No expenses yet. Add one in Transactions, or turn on Demo mode in the sidebar.")
+    else:
+        today = pd.Timestamp(date.today())
+        start = today.replace(day=1)
+        month = df[df["spent_on"].between(start, today)]
+        prev_start = start - pd.DateOffset(months=1)
+        prev_end = min(today - pd.DateOffset(months=1), start - pd.Timedelta(days=1))
+        prev = df[df["spent_on"].between(prev_start, prev_end)]["amount"].sum()
+        now = month["amount"].sum()
+        if prev:
+            change = (now - prev) / prev * 100
+            note = f"{abs(change):.0f}% {'more' if change > 0 else 'less'} than the same days last month"
+        else:
+            note = "No spending last month to compare with"
+        st.markdown(f'<div class="summary">Spent in {today:%B}<div class="big">{money(now)}</div>{note}</div>', unsafe_allow_html=True)
+
+        a, b, c = st.columns(3)
+        a.metric("All-time total", money(df["amount"].sum()))
+        b.metric("Transactions", f"{len(df):,}")
+        c.metric("Average expense", money(df["amount"].mean()))
+
+        left, right = st.columns([1.3, 1])
+        with left:
+            st.subheader("By category")
+            period = st.radio("Period", ["This month", "All time"], horizontal=True, label_visibility="collapsed")
+            chosen = month if period == "This month" else df
+            if chosen.empty:
+                st.caption("Nothing recorded this month yet.")
+            else:
+                cat = chosen.groupby("category", as_index=False)["amount"].sum().sort_values("amount")
+                fig = px.bar(cat, x="amount", y="category", orientation="h", color="category", color_discrete_map=COLORS, text_auto=",.0f")
+                fig.update_layout(showlegend=False, xaxis_title="PKR", yaxis_title="", margin=dict(t=5, b=5, l=5, r=5), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
+                st.plotly_chart(fig, use_container_width=True)
+        with right:
+            st.subheader("Recent")
+            for r in df.head(6).itertuples():
+                when = f"{r.spent_on:%d %b}" if pd.notna(r.spent_on) else "No date"
+                st.markdown(f'<div class="row"><div>{html.escape(str(r.description) or str(r.category))}<small>{html.escape(str(r.category))}, {when}</small></div><b>{money(r.amount)}</b></div>', unsafe_allow_html=True)
+
+        st.subheader("Month by month")
+        trend = df.dropna(subset=["spent_on"])
+        trend = trend.groupby(trend["spent_on"].dt.to_period("M"))["amount"].sum()
+        fig = px.bar(x=trend.index.strftime("%b %Y"), y=trend.values, color_discrete_sequence=["#0f6b55"])
+        fig.update_layout(xaxis_title="", yaxis_title="PKR", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
+        st.plotly_chart(fig, use_container_width=True)
 
 elif page == "Transactions":
-    st.subheader("Add a transaction")
-    with st.form("add_expense_form",clear_on_submit=True):
-        c1,c2=st.columns(2)
-        amount=c1.number_input("Amount (PKR)",min_value=1.0,step=50.0,format="%.2f")
-        category=c2.selectbox("Category",["Food","Transport","Education","Shopping","Bills","Health","Entertainment","Other"])
-        spent_on=st.date_input("Date",value=date.today())
-        description=st.text_input("Description",placeholder="e.g. Lunch with friends")
-        submitted=st.form_submit_button("＋ Save expense",use_container_width=True)
-        if submitted:
-            add_expense(amount,category,spent_on.isoformat(),description.strip())
-            st.success("Expense saved. Your dashboard is up to date.")
-            st.rerun()
-    st.divider()
-    st.subheader("Your transactions")
-    if df.empty: st.info("No expenses yet.")
-    else:
-        f1,f2=st.columns(2)
-        categories=["All"]+sorted(df["category"].dropna().unique().tolist())
-        chosen=f1.selectbox("Filter category",categories)
-        search=f2.text_input("Search description")
-        view=df.copy()
-        if chosen!="All": view=view[view["category"]==chosen]
-        if search: view=view[view["description"].str.contains(search,case=False,na=False)]
-        st.dataframe(view[["id","spent_on","category","description","amount"]].rename(columns={"id":"ID","spent_on":"Date","category":"Category","description":"Description","amount":"Amount (PKR)"}),use_container_width=True,hide_index=True)
-        st.caption("Edit or delete a transaction by its ID.")
-        with st.expander("Manage a transaction"):
-            selected=st.number_input("Transaction ID",min_value=1,step=1)
-            record=next((r for r in all_rows if r[0]==selected),None)
-            if record:
-                with st.form("edit_form"):
-                    new_amount=st.number_input("Amount",min_value=1.0,value=float(record[1]))
-                    new_cat=st.text_input("Category",value=record[2])
-                    new_date=st.date_input("Date",value=date.fromisoformat(record[3]))
-                    new_desc=st.text_input("Description",value=record[4] or "")
-                    a,b=st.columns(2)
-                    save=a.form_submit_button("Update")
-                    remove=b.form_submit_button("Delete")
-                    if save:
-                        update_expense(selected,new_amount,new_cat,new_date.isoformat(),new_desc)
-                        st.success("Transaction updated."); st.rerun()
-                    if remove:
-                        delete_expense(selected); st.success("Transaction deleted."); st.rerun()
-            else: st.caption("Enter an existing transaction ID to edit or delete it.")
+    st.title("Transactions")
+    add_tab, list_tab, edit_tab = st.tabs(["Add", "History", "Edit or delete"])
+    with add_tab:
+        with st.form("add", clear_on_submit=True):
+            c1, c2 = st.columns(2)
+            amount = c1.number_input("Amount (PKR)", min_value=1.0, value=None, placeholder="500")
+            category = c2.selectbox("Category", CATEGORIES)
+            day = c1.date_input("Date", value=date.today())
+            text = c2.text_input("Description", placeholder="Lunch with friends")
+            if st.form_submit_button("Save expense", type="primary", use_container_width=True):
+                if amount is None:
+                    st.error("Enter an amount first.")
+                else:
+                    save_new(amount, category, day.isoformat(), text.strip())
+                    done("Expense saved")
+    with list_tab:
+        f1, f2 = st.columns(2)
+        pick = f1.multiselect("Categories", sorted(df["category"].dropna().unique()))
+        query = f2.text_input("Search description")
+        view = df[df["category"].isin(pick)] if pick else df
+        if query:
+            view = view[view["description"].str.contains(query, case=False, regex=False)]
+        st.caption(f"{len(view)} expenses, {money(view['amount'].sum())}")
+        st.dataframe(view[COLS], hide_index=True, use_container_width=True, column_config={
+            "id": "ID", "category": "Category", "description": "Description",
+            "amount": st.column_config.NumberColumn("Amount (PKR)", format="%.0f"),
+            "spent_on": st.column_config.DateColumn("Date", format="DD MMM YYYY")})
+        st.download_button("Download as CSV", view[COLS].to_csv(index=False), "expenses.csv", "text/csv")
+    with edit_tab:
+        if df.empty:
+            st.info("Nothing to edit yet.")
+        else:
+            labels = {int(r.id): f"#{r.id}  {r.category}, {money(r.amount)}, {r.description}" for r in df.itertuples()}
+            i = st.selectbox("Choose an expense", list(labels), format_func=labels.get)
+            r = df[df["id"] == i].iloc[0]
+            options = CATEGORIES if r["category"] in CATEGORIES else CATEGORIES + [r["category"]]
+            with st.form(f"edit_{i}"):
+                amount = st.number_input("Amount (PKR)", min_value=1.0, value=max(float(r["amount"]), 1.0))
+                category = st.selectbox("Category", options, index=options.index(r["category"]))
+                day = st.date_input("Date", value=r["spent_on"].date() if pd.notna(r["spent_on"]) else date.today())
+                text = st.text_input("Description", value=r["description"])
+                sure = st.checkbox("I want to delete this expense")
+                x, y = st.columns(2)
+                if x.form_submit_button("Save changes", type="primary"):
+                    save_edit(i, amount, category, day.isoformat(), text.strip())
+                    done("Changes saved")
+                if y.form_submit_button("Delete expense"):
+                    if sure:
+                        remove(i)
+                        done("Expense deleted")
+                    else:
+                        st.warning("Tick the box to confirm deleting.")
 
 elif page == "AI Money Coach":
-    st.subheader("Your personal spending assistant")
-    st.write("Ask for a plain-language summary of your spending. The AI receives transaction totals and categories, not your API key.")
+    st.title("AI Money Coach")
+    st.write("Get a plain-language summary of your spending. Amounts, categories, dates and descriptions are passed to the assistant.")
     if df.empty:
-        st.info("Add a few expenses first, then ask the AI Money Coach to analyse them.")
-    else:
-        if st.button("✨ Analyse my spending",type="primary"):
-            with st.spinner("Preparing your spending insights..."):
-                result=get_ai_insights(df[["amount","category","spent_on","description"]].to_dict("records"))
-            st.markdown(result)
-        st.caption("AI suggestions are educational and may be inaccurate. Check calculations against your records.")
+        st.info("Add a few expenses or turn on Demo mode first.")
+    elif st.button("Analyse my spending", type="primary"):
+        with st.spinner("Looking through your expenses..."):
+            records = df[COLS[1:]].assign(spent_on=df["spent_on"].dt.strftime("%Y-%m-%d")).to_dict("records")
+            st.markdown(get_ai_insights(records))
+    st.caption("AI suggestions can be wrong. Check the numbers against your records.")
 
 else:
-    st.subheader("About PaisaPilot")
-    st.write("PaisaPilot is a student-built personal expense tracker using Streamlit, Python, SQLite, Plotly and an optional Groq-powered AI assistant.")
-    st.info("Privacy: this demo stores transactions in the app's SQLite database. Do not enter bank passwords, card numbers or other sensitive information.")
+    st.title("About PaisaPilot")
+    st.write("A student-built expense tracker using Streamlit, SQLite, Plotly and an optional Groq-powered AI assistant.")
+    st.info("This app stores transactions in a local SQLite database. Do not enter passwords or card numbers.")
